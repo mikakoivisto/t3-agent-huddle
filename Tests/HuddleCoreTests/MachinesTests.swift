@@ -116,8 +116,34 @@ struct MachinesTests {
                                                  remotePolicy: .loopbackFixture, machineStore: store, log: HuddleLog(sink: { _ in })))
         await m.refresh()
         #expect(m.machineStatus[Self.env] == .signInExpired)
-        #expect(store.load(environmentId: Self.env) == nil && !m.connectedMachineIds.contains(Self.env))
+        #expect(store.load(environmentId: Self.env)?.token == "" && !m.connectedMachineIds.contains(Self.env))
+        #expect(store.load(environmentId: Self.env)?.origin == credential(two.remote).origin, "kept for signing in again")
         #expect(local.load() == two.local.token && m.state.connection == .connected, "this Mac's sign-in is untouched")
+    }
+
+    @Test func anExpiredSignInSurvivesARestartAndCanBeRenewedOrForgotten() async throws {
+        let r = try await remoteFake { $0.acceptStaticToken = false }; defer { r.stop() }
+        let store = MemoryMachineCredentialStore([credential(r, token: "")])
+        let m = noLocalModel(store, openURL: autoApprove)
+        #expect(m.expiredMachineIds == [Self.env] && m.connectedMachineIds.isEmpty)
+        await m.refresh()
+        #expect(r.calls.isEmpty, "nothing is sent for an expired sign-in until the user reconnects")
+        let address = try #require(m.suggestedAddress(Self.env))
+        await m.runMachineSignIn(try await m.identifyMachine(address: address))
+        #expect(m.connectedMachineIds.contains(Self.env) && m.expiredMachineIds.isEmpty)
+        #expect(store.load(environmentId: Self.env)?.token.hasPrefix("oauth-access-") == true)
+
+        let forgotten = noLocalModel(MemoryMachineCredentialStore([credential(r, token: "")]))
+        #expect(forgotten.signOutMachine(Self.env))
+        #expect(forgotten.expiredMachineIds.isEmpty)
+    }
+
+    @Test func reconnectingRefusesAnAddressThatAnswersAsAnotherMachine() async throws {
+        let r = try await remoteFake(); defer { r.stop() }
+        let m = noLocalModel(MemoryMachineCredentialStore([credential(r, id: "env_expected", token: "")]))
+        let address = "http://127.0.0.1:\(r.port)"
+        await #expect(throws: (any Error).self) { try await m.identifyMachine(address: address, expecting: "env_expected") }
+        #expect(try await m.identifyMachine(address: address, expecting: Self.env).environmentId == Self.env)
     }
 
     // MCH-02

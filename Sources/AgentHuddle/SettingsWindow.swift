@@ -22,7 +22,7 @@ final class SettingsWindowController {
     private var setup: ApprovalSetup?
     private var bag = Set<AnyCancellable>()
 
-    func show(model: HuddleModel, tab: SettingsTab? = nil, adding address: String? = nil) {
+    func show(model: HuddleModel, tab: SettingsTab? = nil, adding address: String? = nil, reconnecting id: String? = nil) {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -40,6 +40,7 @@ final class SettingsWindowController {
         }
         if let tab { selection.tab = tab }
         if let address { selection.tab = .machines; flow.start(address: address) }
+        if let id { flow.reconnect(id, model) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

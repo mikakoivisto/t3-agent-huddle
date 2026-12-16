@@ -70,7 +70,7 @@ extension HuddleModel {
     func ensureRemoteClient(_ id: String) async throws -> MCPClient {
         if let c = remoteClients[id] { return c }
         if let retry = remoteRetryAfter[id], Date() < retry { throw HuddleError.notRunning }
-        guard let cred = config.machineStore.load(environmentId: id) else { throw HuddleError.unauthorized }
+        guard let cred = config.machineStore.load(environmentId: id), !cred.token.isEmpty else { throw HuddleError.unauthorized }
         let origin = try config.remotePolicy.validate(cred.origin)
         let verified = try await RemoteIdentity.verify(origin: origin, expectedEnvironmentId: id)
         let c = try MCPClient(remote: verified, token: cred.token, log: config.log)
@@ -94,7 +94,12 @@ extension HuddleModel {
         let e = (error as? MachineFailure)?.underlying ?? error
         switch e as? HuddleError {
         case .unauthorized?:
-            config.machineStore.delete(environmentId: id)
+            // Only the token goes: the address, name and OAuth client stay, so the user can sign in again (spec 15).
+            if var cred = config.machineStore.load(environmentId: id) {
+                cred.token = ""
+                if (try? config.machineStore.save(cred)) == nil { config.machineStore.delete(environmentId: id) }
+            }
+            machineTools[id] = nil
             connectedMachineIds.remove(id)
             machineStatus[id] = .signInExpired
             remoteListCache[id] = nil
@@ -145,10 +150,14 @@ extension HuddleModel {
     // MARK: Adding and removing machines
 
     /// Step 1 and 2 of adding a machine: validate the address and ask it what it is. Nothing secret is sent.
-    public func identifyMachine(address: String) async throws -> IdentifiedRemote {
+    /// `expecting`: the machine being signed in to again; an address that answers as any other is refused.
+    public func identifyMachine(address: String, expecting: String? = nil) async throws -> IdentifiedRemote {
         let origin = try config.remotePolicy.validate(address)
         let found = try await RemoteIdentity.identify(origin: origin)
         if found.environmentId == localEnvironmentId { throw HuddleError.approval("That address is this Mac. Connect it with “This Mac” instead.") }
+        if let expecting, found.environmentId != expecting {
+            throw HuddleError.approval("That address answers as a different machine than \(DisplayText.clean(machineLabel(expecting))).")
+        }
         return found
     }
 
@@ -203,6 +212,9 @@ extension HuddleModel {
         Task { await refresh(force: true) }
         return true
     }
+
+    /// Machines whose sign-in T3 refused and that have not been signed in again or forgotten.
+    public var expiredMachineIds: [String] { otherMachineIds.filter { machineStatus[$0] == .signInExpired } }
 
     public func machineLabel(_ id: String) -> String {
         environments.first { $0.id == id }?.label ?? config.machineStore.load(environmentId: id)?.label ?? "Machine \(id.prefix(8))…"

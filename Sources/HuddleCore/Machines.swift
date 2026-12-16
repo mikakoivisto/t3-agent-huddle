@@ -5,6 +5,7 @@ import Foundation
 public struct MachineCredential: Codable, Equatable, Sendable {
     public var environmentId: String
     public var origin: String
+    /// Empty after T3 refused it: the record stays so the user can sign in again at the same address.
     public var token: String
     public var label: String?
     public var oauthClientId: String?
@@ -42,7 +43,7 @@ public enum MachineStatus: Equatable, Sendable {
     case connected
     /// Signed in, but the address did not answer (or failed its identity check). Its last list stays for a short while.
     case offline(String)
-    /// T3 refused the token (revoked or expired). The token was deleted; the machine needs a new sign-in.
+    /// T3 refused the token (revoked or expired). The token was cleared; the machine needs a new sign-in.
     case signInExpired
     case unsupported(String)
 }

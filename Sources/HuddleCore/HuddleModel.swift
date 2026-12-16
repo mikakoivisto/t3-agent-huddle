@@ -149,6 +149,10 @@ public final class HuddleModel: ObservableObject {
     /// Why the last connect attempt failed (shown under the Connect button). Never contains the token.
     @Published public private(set) var connectNote: String?
     @Published public private(set) var signingIn = false
+    /// T3 refused this Mac's saved sign-in (expired or revoked). Kept across restarts until a sign-in works or the user signs out.
+    @Published public private(set) var localSignInExpired = false
+    /// The stored token was pasted and has not worked yet: a 401 for it is a bad paste, not an expired sign-in.
+    private var pastedTokenUnproven = false
     @Published public private(set) var environments: [HuddleEnvironment] = []
     /// `environment|projectId` → project title. Scratch threads ("No project") are left out on purpose.
     @Published public private(set) var projectNames: [String: String] = [:]
@@ -206,7 +210,11 @@ public final class HuddleModel: ObservableObject {
         settingsOnTop = prefs.settingsOnTop ?? true
         newThreadDefaults = prefs.newThread ?? NewThreadDefaults()
         inlineApprovals = config.approvalStore.load() != nil
-        connectedMachineIds = Set(config.machineStore.environmentIds())
+        localSignInExpired = prefs.signInExpired ?? false
+        for id in config.machineStore.environmentIds() {
+            guard let c = config.machineStore.load(environmentId: id) else { continue }
+            if c.token.isEmpty { machineStatus[id] = .signInExpired } else { connectedMachineIds.insert(id) }
+        }
     }
 
     public var sessions: [Session] { state.visible }
@@ -282,6 +290,8 @@ public final class HuddleModel: ObservableObject {
                 state.connection = .connected
                 consecutiveFailures = 0
                 connectNote = nil
+                pastedTokenUnproven = false
+                setLocalSignInExpired(false)
             } else if machineStatus.values.contains(.connected) {
                 consecutiveFailures = 0     // no T3 here is fine when another machine answers: do not back the poll off
             }
@@ -533,9 +543,16 @@ public final class HuddleModel: ObservableObject {
         case .notRunning, .runtimeFileMissing: client = nil; state.connection = .notRunning
         case .unauthorized:
             client = nil
+            toolNames = []; toolArguments = [:]   // the rows stay, but nothing can be sent to them
             if config.tokenStore.load() != nil {
                 config.tokenStore.delete()   // "On 401, drop the token" (§7.1)
-                connectNote = "T3 Code rejected the token (HTTP 401), so it was discarded. A token from `t3 auth session issue` may not be accepted on /mcp — see README."
+                if pastedTokenUnproven {
+                    connectNote = "T3 Code rejected the token (HTTP 401), so it was discarded. A token from `t3 auth session issue` may not be accepted on /mcp — see README."
+                } else {
+                    connectNote = "T3 Code no longer accepts the saved sign-in (HTTP 401): it expired or was revoked. Reconnect to sign in again."
+                    setLocalSignInExpired(true)
+                }
+                pastedTokenUnproven = false
             }
             state.connection = .unauthorized
         case .unsupportedServer(let m): client = nil; state.connection = .unsupported(m)
@@ -545,6 +562,11 @@ public final class HuddleModel: ObservableObject {
 
     // MARK: Auth
 
+    private func setLocalSignInExpired(_ v: Bool) {
+        guard localSignInExpired != v else { return }
+        localSignInExpired = v; prefs.signInExpired = v ? true : nil; persist()
+    }
+
     /// Paste-a-token path (SPEC §7.1 fallback). The token goes to the store (Keychain) and nowhere else.
     public func submitToken(_ token: String) async {
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -553,6 +575,7 @@ public final class HuddleModel: ObservableObject {
         connectNote = nil
         do { try config.tokenStore.save(t) }
         catch { connectNote = "Could not save the token to the Keychain: \((error as? HuddleError)?.description ?? error.localizedDescription)"; return }
+        pastedTokenUnproven = true
         client = nil
         consecutiveFailures = 0
         await refresh(force: true)
@@ -580,6 +603,7 @@ public final class HuddleModel: ObservableObject {
             let result = try await oauth.authorize(previous: prev)
             config.log.register(secret: result.accessToken)
             try config.tokenStore.save(result.accessToken)
+            pastedTokenUnproven = false
             prefs.oauthClientId = result.clientId; prefs.oauthPort = result.port; persist()
             client = nil; consecutiveFailures = 0
             await refresh(force: true)
@@ -606,6 +630,8 @@ public final class HuddleModel: ObservableObject {
         }
         client = nil
         toolNames = []; toolArguments = [:]
+        pastedTokenUnproven = false
+        setLocalSignInExpired(false)
         if connectedMachineIds.isEmpty {
             environments = []
             var fresh = HuddleState()
