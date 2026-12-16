@@ -241,6 +241,36 @@ enum Snapshots {
         await mm.refresh(); await mm.refresh()
         save(mm, "44-machines-panel", dir)
         machinesTab(model: mm, "45-machines-window", setup: ApprovalSetup(model: mm), dir)
+        // Expired sign-ins: the Mac mini alone, then this Mac too (spec 15).
+        func expiredModel(thisMac: Bool) async -> HuddleModel {
+            let m = HuddleModel(config: HuddleConfig(source: .fixed(fl.url), tokenStore: MemoryTokenStore(token: thisMac ? "expired" : fl.token),
+                                                     remotePolicy: .loopbackFixture,
+                                                     machineStore: MemoryMachineCredentialStore([
+                                                        MachineCredential(environmentId: DemoScenario.miniEnv, origin: "http://127.0.0.1:\(fm.port)", token: "", label: DemoScenario.macMini)]),
+                                                     preferences: PreferencesStore(directory: prefs.appendingPathComponent("f-expired-\(thisMac)"))))
+            await m.refresh(); await m.refresh()
+            return m
+        }
+        let oneExpired = await expiredModel(thisMac: false)
+        save(oneExpired, "64-machine-sign-in-expired", dir)
+        machinesTab(model: oneExpired, "65-machines-window-sign-in-expired", setup: ApprovalSetup(model: oneExpired), dir)
+        save(await expiredModel(thisMac: true), "66-all-sign-ins-expired", dir)
+        let again = AddMachineFlow()
+        again.start(address: "http://127.0.0.1:\(fm.port)")
+        again.reconnecting = DemoScenario.miniEnv
+        again.found = try? await oneExpired.identifyMachine(address: again.address, expecting: DemoScenario.miniEnv)
+        again.address = "mikas-mac-mini.tailnet-demo.ts.net"
+        write(AddMachineCard(model: oneExpired, flow: again).frame(width: 508).padding(16).background(Theme.panel).environment(\.snapshotMode, true),
+              "67-machines-reconnect", dir, scale: 2)
+        let macExpiredPrefs = PreferencesStore(directory: prefs.appendingPathComponent("f-mac-expired"))
+        var expiredPrefs = Preferences(); expiredPrefs.signInExpired = true
+        macExpiredPrefs.save(expiredPrefs)
+        let macExpired = HuddleModel(config: HuddleConfig(source: .fixed(fl.url), tokenStore: MemoryTokenStore(), remotePolicy: .loopbackFixture,
+                                                          machineStore: MemoryMachineCredentialStore([
+                                                            MachineCredential(environmentId: DemoScenario.miniEnv, origin: "http://127.0.0.1:\(fm.port)", token: fm.token, label: DemoScenario.macMini)]),
+                                                          preferences: macExpiredPrefs))
+        await macExpired.refresh(); await macExpired.refresh()
+        save(macExpired, "68-this-mac-sign-in-expired", dir)
         let flow = AddMachineFlow()
         flow.start(address: "http://127.0.0.1:\(fm.port)")
         _ = machines.delete(environmentId: DemoScenario.miniEnv)            // as if the Mac mini were not connected yet

@@ -165,6 +165,29 @@ struct ModelTests {
         #expect(m.state.connection == .connected); #expect(store.load() == s.token); #expect(m.connectNote == nil)
     }
 
+    @Test func anExpiredSignInIsToldApartFromABadPasteAndSurvivesARestart() async throws {
+        let s = try await startFake(); defer { s.stop() }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func model(_ store: MemoryTokenStore) -> HuddleModel {
+            HuddleModel(config: HuddleConfig(source: .fixed(s.url), tokenStore: store, preferences: PreferencesStore(directory: dir)))
+        }
+        let store = MemoryTokenStore()
+        let pasted = model(store)
+        await pasted.submitToken("bad-paste")
+        #expect(!pasted.localSignInExpired && pasted.connectNote?.contains("t3 auth session issue") == true)
+
+        try store.save("stale-token")
+        let m = model(store)
+        await m.refresh()
+        #expect(m.localSignInExpired && m.connectNote?.contains("Reconnect") == true)
+        #expect(!m.canSendMessages)
+        let relaunched = model(store)
+        #expect(relaunched.localSignInExpired)
+        await relaunched.submitToken(s.token)
+        #expect(!relaunched.localSignInExpired)
+    }
+
     @Test func noTokenMeansConnectStateWithoutAnyRequest() async throws {
         let s = try await startFake(); defer { s.stop() }
         let m = HuddleModel(config: HuddleConfig(source: .fixed(s.url), tokenStore: MemoryTokenStore()))

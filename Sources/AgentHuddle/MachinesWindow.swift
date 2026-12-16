@@ -13,6 +13,9 @@ final class MachinesWindowController {
     func show(model: HuddleModel, adding address: String? = nil) {
         SettingsWindowController.shared.show(model: model, tab: .machines, adding: address)
     }
+    func show(model: HuddleModel, reconnecting id: String) {
+        SettingsWindowController.shared.show(model: model, tab: .machines, reconnecting: id)
+    }
 }
 
 /// The add-a-machine steps: address → what it says it is → sign in on its page.
@@ -23,16 +26,34 @@ final class AddMachineFlow: ObservableObject {
     @Published var checking = false
     @Published var found: IdentifiedRemote?
     @Published var error: String?
+    /// The machine being signed in to again; nil when adding one.
+    @Published var reconnecting: String?
+    /// Bumped by every start, reset and check, so only the newest check's answer lands.
+    private var generation = 0
 
-    func start(address: String = "") { open = true; self.address = address; found = nil; error = nil }
-    func reset() { open = false; address = ""; found = nil; error = nil; checking = false }
+    func start(address: String = "") { generation += 1; open = true; self.address = address; found = nil; error = nil; checking = false; reconnecting = nil }
+    func reset() { generation += 1; open = false; address = ""; found = nil; error = nil; checking = false; reconnecting = nil }
+
+    /// Signing in again starts at the address the machine already has, already checked, so the next thing is the sign-in.
+    func reconnect(_ id: String, _ model: HuddleModel) {
+        start(address: model.suggestedAddress(id) ?? "")
+        reconnecting = id
+        if !address.isEmpty { check(model) }
+    }
 
     func check(_ model: HuddleModel) {
         checking = true; error = nil; found = nil
-        let typed = address
+        generation += 1
+        let mine = generation, typed = address, expected = reconnecting
         Task {
-            do { found = try await model.identifyMachine(address: typed) }
-            catch { self.error = (error as? HuddleError)?.description ?? error.localizedDescription }
+            let result: Result<IdentifiedRemote, Error>
+            do { result = .success(try await model.identifyMachine(address: typed, expecting: expected)) }
+            catch { result = .failure(error) }
+            guard mine == generation else { return }
+            switch result {
+            case .success(let answer): found = answer
+            case .failure(let e): self.error = (e as? HuddleError)?.description ?? e.localizedDescription
+            }
             checking = false
         }
     }
@@ -160,6 +181,11 @@ struct OtherMachineRow: View {
                         detail: detail(badge, connected), chip: chip(badge, connected)) {
                 if case .waitingForBrowser? = model.machineSignIns[id] {
                     Button { model.cancelMachineSignIn(id) } label: { Pill(text: "Cancel", fill: Color.white.opacity(0.12), fg: .white) }.buttonStyle(.plain)
+                } else if badge == .signInExpired {
+                    HStack(spacing: 6) {
+                        Button { _ = model.signOutMachine(id) } label: { Pill(text: "Forget", fill: Color.white.opacity(0.12), fg: .white) }.buttonStyle(.plain)
+                        Button { flow.reconnect(id, model) } label: { Pill(text: "Reconnect…", fill: Theme.lime) }.buttonStyle(.plain)
+                    }
                 } else if connected {
                     Button { _ = model.signOutMachine(id) } label: { Pill(text: "Sign out", fill: Color.white.opacity(0.12), fg: .white) }.buttonStyle(.plain)
                 } else {
@@ -186,7 +212,7 @@ struct OtherMachineRow: View {
     private func detail(_ badge: MachineBadge, _ connected: Bool) -> String {
         if case .waitingForBrowser? = model.machineSignIns[id] { return "Approve it in your browser." }
         switch badge {
-        case .signInExpired: return "T3 refused the saved sign-in. Connect again."
+        case .signInExpired: return "The sign-in expired or was revoked."
         case .offline:
             if case .offline(let why)? = model.machineStatus[id] { return "Signed in, but not reachable. \(why)" }
             return "Signed in, but not reachable."
@@ -206,7 +232,7 @@ struct AddMachineCard: View {
     var body: some View {
         MachineCard {
             HStack {
-                Text(verbatim: "Add machine").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                Text(verbatim: flow.reconnecting.map { "Reconnect \(DisplayText.clean(model.machineLabel($0)))" } ?? "Add machine").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
                 Spacer()
                 Button { flow.reset() } label: { Image(systemName: "xmark").foregroundStyle(Theme.grey) }.buttonStyle(.plain)
             }

@@ -55,6 +55,13 @@ The panel's "Connect to T3 Code" card offers:
 
 One row per machine: name, address, how it is connected (This Mac · Connected · Linked only · Offline · Sign-in expired), its sign-in level when T3 reports it, and two switches: **Answers & messages** (the MCP sign-in) and **Allow / Deny** (inline approvals). Each row has **Sign out**. "Add machine…" at the bottom.
 
+### Sign-in expired
+
+- **On a 401** from a connected machine, only its token is cleared. Its address, name and OAuth client stay in the same vault record, so the state survives a restart.
+- **The panel** shows the machine at the top with "Sign-in expired" and a **Reconnect** button. **Reconnect** opens the Machines tab on the add flow, at the stored address and already checked, so the next step is the pairing command and **Open sign-in page**. An address that answers as another machine is refused.
+- **The machine's row** has **Reconnect…** and **Forget** (deletes the record).
+- **Nothing is sent** to the machine, and no browser is opened, until the user clicks.
+
 ### Signing out
 
 Per machine, from its row: forgets that machine's MCP token (and, separately, its approvals login). The menu's "Sign Out of T3 Code…" (spec 08) becomes "Machines…"; signing out of every machine returns the panel to the Connect card.
@@ -78,6 +85,8 @@ Per machine, from its row: forgets that machine's MCP token (and, separately, it
 | MCH-05 | Each machine's token goes only to its own origin; signing out of one keeps the others | new |
 | MCH-06 | The existing local token and approvals logins carry over without a new sign-in | new, vault migration |
 | MCH-07 | A real sign-in to another Mac's MCP over Tailscale, then an answer and a message | by hand |
+| MCH-08 | A 401 clears only the token; the expired state survives a restart and can be renewed at the stored address or forgotten | `MachinesTests.aRejectedTokenDropsOnlyThatMachine`; `anExpiredSignInSurvivesARestartAndCanBeRenewedOrForgotten` |
+| MCH-09 | Signing in again refuses an address that answers as another machine | `MachinesTests.reconnectingRefusesAnAddressThatAnswersAsAnotherMachine` |
 
 ## Open questions
 

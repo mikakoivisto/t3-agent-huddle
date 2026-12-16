@@ -614,6 +614,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Public (non-secret) OAuth client registration, reused while the redirect port is unchanged.
     public var oauthClientId: String?
     public var oauthPort: UInt16?
+    /// Spec 08: T3 refused this Mac's saved sign-in. Optional so a preferences file from an earlier version still loads.
+    public var signInExpired: Bool?
     /// Spec 14. Optional so a preferences file from an earlier version still loads.
     public var showPanelOnAttention: Bool?
     public var settingsOnTop: Bool?

@@ -39,7 +39,9 @@
 
 - **Keychain:** service `app.t3huddle.AgentHuddle`, account `vault` (the `bearer` field; formerly its own item `bearer`, migrated on first launch), accessible when unlocked, this device only. Never a file, log line, argv or `UserDefaults`; there is no `--token` flag.
 - **Paste fallback:** "or paste a token" saves a pasted token to the Keychain. A token from `t3 auth session issue` is **rejected** by real T3 (401 on `/mcp`), so this is a fallback only.
-- **On HTTP 401 or 403** from any call: the token is deleted, the state becomes "Connect to T3 Code", and a red note says T3 rejected the token (HTTP 401) and why a CLI token may not work.
+- **On HTTP 401 or 403** from any call: the token is deleted and the state becomes "Connect to T3 Code".
+  - **A saved sign-in** that is refused is marked **expired** (kept in preferences until a sign-in works or the user signs out). This Mac's card says "Sign-in expired" with a **Reconnect** button, also while other machines are still connected, and the red note says the sign-in expired or was revoked.
+  - **A pasted token** that is refused before it ever worked is not "expired": the red note says T3 rejected the token and why a CLI token may not work.
 - **Revoke:** `t3 auth session list` and `t3 auth session revoke <id>`.
 
 ### Sign out
@@ -127,6 +129,7 @@ A menu toggle (spec 10), persisted. It blocks **Send** (spec 04), inline Allow a
 | CON-09 | A wrong `state` is rejected before the exchange; denial surfaces and stores nothing; timeout is reported | `OAuthTests.wrongStateIsRejected`; `userDenialSurfacesAndStoresNothing`; `timeoutWhenNobodyApproves` | Fake |
 | CON-10 | An authorization server on another host, or a relay or remote endpoint, is refused before any request | `OAuthTests.authorizationServerOnAnotherHostIsRefused`; `relayOrRemoteEndpointsAreRefusedBeforeAnyRequest` | Fake |
 | CON-11 | 401 drops the token and asks to connect, with a visible reason; pasting a good token reconnects | `ModelTests.unauthorizedDropsTokenAndAsksToConnect`; `MCPClientTests.unauthorizedWithWrongTokenMapsTo401Error` | Fake; 401 Live |
+| CON-11a | A refused saved sign-in is marked expired and survives a restart; a refused paste is not; a working sign-in clears it | `ModelTests.anExpiredSignInIsToldApartFromABadPasteAndSurvivesARestart` | Fake |
 | CON-12 | With no token there is no request at all | `ModelTests.noTokenMeansConnectStateWithoutAnyRequest` | Fake |
 | CON-13 | A stopped server shows "T3 Code not running" and the panel recovers when it returns | `ModelTests.serverGoneThenBackRecovers`; `MCPClientTests.unreachableServerMapsToNotRunning` | Fake |
 | CON-14 | A missing tool or a lost argument shows "Unsupported T3 Code version" and makes no data call | `ModelTests.contractDriftShowsUnsupportedVersion`; `contractDriftDetectsLostArgument`; `MCPClientTests.handshakeListsToolsAndPassesContractCheck` | Fake; check passes Live |

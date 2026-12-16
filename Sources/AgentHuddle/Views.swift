@@ -179,17 +179,12 @@ struct ConnectionBanner: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: "Connect to T3 Code").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 if local == .unauthorized {
-                    ConnectChoice(icon: "laptopcomputer", title: "This Mac", detail: model.signingIn ? "Approve Agent Huddle in your browser…" : "T3 Code is running here") {
-                        if model.signingIn {
-                            Button("Cancel") { model.cancelSignIn() }.buttonStyle(.plain).foregroundStyle(Theme.lime).font(.system(size: 13, weight: .semibold))
-                        } else {
-                            Button { model.signIn() } label: { Pill(text: "Connect", fill: Theme.lime) }.buttonStyle(.plain)
-                        }
-                    }
+                    ThisMacChoice(model: model)
                 } else if let text = local.headline, local != .connected {
                     Text(verbatim: local == .notRunning ? "T3 Code isn’t running on this Mac." : text)
                         .font(.system(size: 12.5)).foregroundStyle(Theme.grey).fixedSize(horizontal: false, vertical: true)
                 }
+                ExpiredMachineChoices(model: model)
                 ConnectChoice(icon: "desktopcomputer", title: "Another machine…", detail: "A Mac mini, a build box, over Tailscale") {
                     Button { MachinesWindowController.shared.show(model: model, adding: "") } label: {
                         Pill(text: "Add", fill: Color.white.opacity(0.12), fg: .white)
@@ -212,10 +207,51 @@ struct ConnectionBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
-        } else if case .error(let m) = local {
-            Text(verbatim: m).font(.system(size: 12)).foregroundStyle(Theme.grey).frame(maxWidth: .infinity, alignment: .leading)
-        } else if case .unsupported = local, let text = local.headline {
-            Text(verbatim: text).font(.system(size: 12)).foregroundStyle(Theme.grey).frame(maxWidth: .infinity, alignment: .leading)
+        } else if (local == .unauthorized && model.localSignInExpired) || !model.expiredMachineIds.isEmpty {
+            // Something else still works, so only the refused sign-ins are offered again (spec 15).
+            VStack(alignment: .leading, spacing: 8) {
+                if local == .unauthorized && model.localSignInExpired { ThisMacChoice(model: model) }
+                ExpiredMachineChoices(model: model)
+                if let text = errorText(local) { errorLine(text) }
+            }
+        } else if let text = errorText(local) {
+            errorLine(text)
+        }
+    }
+    private func errorText(_ local: ConnectionState) -> String? {
+        if case .error(let m) = local { return m }
+        if case .unsupported = local { return local.headline }
+        return nil
+    }
+    private func errorLine(_ text: String) -> some View {
+        Text(verbatim: text).font(.system(size: 12)).foregroundStyle(Theme.grey).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ThisMacChoice: View {
+    @ObservedObject var model: HuddleModel
+    var body: some View {
+        let expired = model.localSignInExpired
+        ConnectChoice(icon: "laptopcomputer", title: "This Mac",
+                      detail: model.signingIn ? "Approve Agent Huddle in your browser…" : expired ? "Sign-in expired" : "T3 Code is running here") {
+            if model.signingIn {
+                Button("Cancel") { model.cancelSignIn() }.buttonStyle(.plain).foregroundStyle(Theme.lime).font(.system(size: 13, weight: .semibold))
+            } else {
+                Button { model.signIn() } label: { Pill(text: expired ? "Reconnect" : "Connect", fill: Theme.lime) }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct ExpiredMachineChoices: View {
+    @ObservedObject var model: HuddleModel
+    var body: some View {
+        ForEach(model.expiredMachineIds, id: \.self) { id in
+            ConnectChoice(icon: "desktopcomputer", title: DisplayText.clean(model.machineLabel(id)), detail: "Sign-in expired") {
+                Button { MachinesWindowController.shared.show(model: model, reconnecting: id) } label: {
+                    Pill(text: "Reconnect", fill: Theme.lime)
+                }.buttonStyle(.plain)
+            }
         }
     }
 }
